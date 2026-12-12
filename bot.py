@@ -1,5 +1,3 @@
-git pull origin main
-cat << 'EOF' > bot.py
 import os
 import re
 import urllib.parse
@@ -163,5 +161,3 @@ if __name__ == '__main__':
     app.add_handler(MessageHandler(filters.ALL & ~filters.COMMAND, receive_link))
     app.add_handler(CallbackQueryHandler(handle_callbacks))
     app.run_polling(drop_pending_updates=True)
-EOF
-git add bot.py && git commit -m "Save yt-dlp bot" && git push -f
