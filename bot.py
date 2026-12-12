@@ -20,7 +20,16 @@ async def get_mp4_link(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     wait_msg = await update.message.reply_text("⏳ در حال استخراج کیفیت‌ها و محاسبه حجم...")
-    ydl_opts = {'quiet': True, 'no_warnings': True, 'cookiefile': 'cookies.txt' if os.path.exists('cookies.txt') else None}
+    ydl_opts = {
+        'quiet': True,
+        'no_warnings': True,
+        'cookiefile': 'cookies.txt' if os.path.exists('cookies.txt') else None,
+        'extractor_args': {
+            'youtube': {
+                'player_client': ['tv_embedded', 'ios', 'mweb', 'android']
+            }
+        }
+    }
 
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
@@ -44,6 +53,13 @@ async def get_mp4_link(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await wait_msg.edit_text("❌ لینک مستقیم MP4 پیدا نشد.")
     except Exception as e:
         await wait_msg.edit_text(f"❌ خطا:\n{str(e)[:250]}")
+
+if __name__ == '__main__':
+    app = ApplicationBuilder().token(BOT_TOKEN).build()
+    app.add_handler(CommandHandler("start", start))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, get_mp4_link))
+    app.run_polling()
+
 
 if __name__ == '__main__':
     app = ApplicationBuilder().token(BOT_TOKEN).build()
