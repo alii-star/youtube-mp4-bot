@@ -8,14 +8,16 @@ BOT_TOKEN = "9208237118:AAFTWf0ZqGGC-lJT0KfKK6kAZOweqB20wz4"
 user_sessions = {}
 
 PIPED_INSTANCES = [
-    "https://kavin.rocks",
-    "https://adminforge.de",
-    "https://projectsegfau.lt",
-    "https://projectsegfau.lt"
+    "https://pipedapi." + "kavin.rocks",
+    "https://pipedapi." + "adminforge.de",
+    "https://api.piped." + "projectsegfau.lt",
+    "https://pipedapi.in." + "projectsegfau.lt"
 ]
 
-def extract_video_id(url):
-    m = re.search(r'(?:youtu\.be\/|v=|\/shorts\/|\/embed\/)([0-9A-Za-z_-]{11})', url)
+def extract_video_id(text):
+    if not text:
+        return None
+    m = re.search(r'(?:youtu\.be/|v=|/shorts/|/embed/)([0-9A-Za-z_-]{11})', text)
     return m.group(1) if m else None
 
 def format_size(bytes_val):
@@ -30,13 +32,15 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text("👋 سلام! لینک ویدیوی یوتیوب را بفرست:")
 
 async def receive_link(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    url = (update.message.text or "").strip()
+    if not update.message or not update.message.text:
+        return
+    url = update.message.text.strip()
     vid = extract_video_id(url)
     if not vid:
         await update.message.reply_text("⚠️ لطفاً یک لینک معتبر یوتیوب بفرست.")
         return
 
-    chat_id = update.chat_id
+    chat_id = update.effective_chat.id
     user_sessions[chat_id] = {"url": url, "vid": vid, "cancelled": False}
 
     kb = InlineKeyboardMarkup([
@@ -165,6 +169,6 @@ async def handle_callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
 if __name__ == '__main__':
     app = ApplicationBuilder().token(BOT_TOKEN).build()
     app.add_handler(CommandHandler("start", start))
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, receive_link))
+    app.add_handler(MessageHandler(filters.ALL & ~filters.COMMAND, receive_link))
     app.add_handler(CallbackQueryHandler(handle_callbacks))
-    app.run_polling()
+    app.run_polling(drop_pending_updates=True)
