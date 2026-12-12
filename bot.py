@@ -7,13 +7,6 @@ from telegram.ext import ApplicationBuilder, CommandHandler, MessageHandler, Cal
 BOT_TOKEN = "9208237118:AAFTWf0ZqGGC-lJT0KfKK6kAZOweqB20wz4"
 user_sessions = {}
 
-PIPED_INSTANCES = [
-    "https://pipedapi." + "kavin.rocks",
-    "https://pipedapi." + "adminforge.de",
-    "https://api.piped." + "projectsegfau.lt",
-    "https://pipedapi.in." + "projectsegfau.lt"
-]
-
 def extract_video_id(text):
     if not text:
         return None
@@ -21,12 +14,58 @@ def extract_video_id(text):
     return m.group(1) if m else None
 
 def format_size(bytes_val):
-    if not bytes_val or bytes_val <= 0:
+    if not bytes_val or int(bytes_val) <= 0:
         return "نامشخص"
-    return f"{bytes_val / (1024 * 1024):.2f} MB"
+    return f"{int(bytes_val) / (1024 * 1024):.2f} MB"
 
 def clean_filename(name):
     return re.sub(r'[\\/*?:"<>|]', "", name).strip()[:60]
+
+def get_youtube_direct_data(vid):
+    api_url = "https://youtube.com"
+    clients = [
+        {
+            "clientName": "ANDROID_VR",
+            "clientVersion": "1.60.19",
+            "deviceMake": "Oculus",
+            "deviceModel": "Quest 3",
+            "osName": "Android",
+            "osVersion": "12L",
+            "androidSdkVersion": 32
+        },
+        {
+            "clientName": "IOS",
+            "clientVersion": "19.45.4",
+            "deviceMake": "Apple",
+            "deviceModel": "iPhone16,2",
+            "osName": "iPhone",
+            "osVersion": "18.1.0.22B83"
+        }
+    ]
+
+    for c in clients:
+        try:
+            payload = {
+                "context": {"client": c},
+                "videoId": vid,
+                "playbackContext": {"contentPlaybackContext": {"html5Preference": "HTML5_PREF_WANTS"}},
+                "contentCheckOk": True,
+                "racyCheckOk": True
+            }
+            headers = {
+                "Content-Type": "application/json",
+                "User-Agent": f"com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L) gzip"
+            }
+            res = requests.post(api_url, json=payload, headers=headers, timeout=12)
+            data = res.json()
+            streaming = data.get("streamingData", {})
+            formats = streaming.get("formats", []) + streaming.get("adaptiveFormats", [])
+            if any(f.get("url") for f in formats):
+                title = data.get("videoDetails", {}).get("title", "YouTube_Video")
+                return title, streaming.get("formats", []), streaming.get("adaptiveFormats", [])
+        except Exception:
+            continue
+    return None, [], []
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text("👋 سلام! لینک ویدیوی یوتیوب را بفرست:")
@@ -74,60 +113,48 @@ async def handle_callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         session["cancelled"] = False
 
         cancel_kb = InlineKeyboardMarkup([[InlineKeyboardButton("❌ لغو", callback_data="cancel_op")]])
-        await query.edit_message_text("⏳ در حال بررسی کیفیت‌ها و محاسبه حجم...", reply_markup=cancel_kb)
+        await query.edit_message_text("⏳ در حال ارتباط مستقیم با سرور گوگل...", reply_markup=cancel_kb)
 
-        vid = session["vid"]
-        stream_data = None
-        for instance in PIPED_INSTANCES:
-            try:
-                res = requests.get(f"{instance}/streams/{vid}", timeout=12)
-                if res.status_code == 200 and "title" in res.json():
-                    stream_data = res.json()
-                    break
-            except Exception:
-                continue
-
+        title, std_formats, adp_formats = get_youtube_direct_data(session["vid"])
         if session.get("cancelled"):
             return
 
-        if not stream_data:
-            await query.edit_message_text("❌ سرورهای دریافت اطلاعات شلوغ هستند؛ چند لحظه بعد دوباره امتحان کنید.")
+        if not title:
+            await query.edit_message_text("❌ دریافت اطلاعات از سرور گوگل ناموفق بود؛ لینک دیگری را تست کنید.")
             return
 
-        title = stream_data.get("title", "YouTube_Video")
         session["title"] = title
         session["formats"] = {}
         buttons = []
         seen = set()
 
         if is_audio:
-            streams = stream_data.get("audioStreams", [])
-            for idx, s in enumerate(streams):
-                if not s.get("url"):
-                    continue
-                bitrate = int(s.get("bitrate", 0) / 1000)
-                if bitrate in seen or bitrate == 0:
-                    continue
-                seen.add(bitrate)
-                size_str = format_size(s.get("contentLength"))
-                fid = f"a{idx}"
-                session["formats"][fid] = {"label": f"{bitrate}kbps MP3", "url": s["url"], "ext": "mp3"}
-                buttons.append([InlineKeyboardButton(f"🎵 {bitrate}kbps ({size_str})", callback_data=f"dl_{fid}")])
+            for idx, f in enumerate(adp_formats):
+                mime = f.get("mimeType", "")
+                if "audio/mp4" in mime and f.get("url"):
+                    abr = int(int(f.get("bitrate", 0)) / 1000)
+                    if abr in seen or abr == 0:
+                        continue
+                    seen.add(abr)
+                    sz = format_size(f.get("contentLength"))
+                    fid = f"a{idx}"
+                    session["formats"][fid] = {"label": f"{abr}kbps M4A/MP3", "url": f["url"], "ext": "m4a"}
+                    buttons.append([InlineKeyboardButton(f"🎵 {abr}kbps ({sz})", callback_data=f"dl_{fid}")])
         else:
-            streams = stream_data.get("videoStreams", [])
-            for idx, s in enumerate(streams):
-                if s.get("videoOnly") is False and s.get("format") == "MPEG_4" and s.get("url"):
-                    q = s.get("quality", "MP4")
+            for idx, f in enumerate(std_formats):
+                mime = f.get("mimeType", "")
+                if "video/mp4" in mime and f.get("url"):
+                    q = f.get("qualityLabel", "MP4")
                     if q in seen:
                         continue
                     seen.add(q)
-                    size_str = format_size(s.get("contentLength"))
+                    sz = format_size(f.get("contentLength"))
                     fid = f"v{idx}"
-                    session["formats"][fid] = {"label": f"{q} MP4", "url": s["url"], "ext": "mp4"}
-                    buttons.append([InlineKeyboardButton(f"🎬 {q} ({size_str})", callback_data=f"dl_{fid}")])
+                    session["formats"][fid] = {"label": f"{q} MP4", "url": f["url"], "ext": "mp4"}
+                    buttons.append([InlineKeyboardButton(f"🎬 {q} ({sz})", callback_data=f"dl_{fid}")])
 
         if not buttons:
-            await query.edit_message_text("❌ کیفیت مستقیم برای این ویدیو یافت نشد.")
+            await query.edit_message_text("❌ فرمت MP4 آماده برای این ویدیو یافت نشد.")
             return
 
         buttons.append([InlineKeyboardButton("❌ لغو", callback_data="cancel_op")])
@@ -145,7 +172,7 @@ async def handle_callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             return
 
         cancel_kb = InlineKeyboardMarkup([[InlineKeyboardButton("❌ لغو", callback_data="cancel_op")]])
-        ext_type = "MP3" if session.get("is_audio") else "MP4"
+        ext_type = "صوتی" if session.get("is_audio") else "MP4"
         await query.edit_message_text(f"⏳ در حال ساخت لینک {ext_type}...", reply_markup=cancel_kb)
 
         if session.get("cancelled"):
