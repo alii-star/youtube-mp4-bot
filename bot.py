@@ -15,16 +15,8 @@ PIPED_INSTANCES = [
 ]
 
 def extract_video_id(url):
-    patterns = [
-        r'(?:v=|\/)([0-9A-Za-z_-]{11}).*',
-        r'youtu\.be\/([0-9A-Za-z_-]{11})',
-        r'shorts\/([0-9A-Za-z_-]{11})'
-    ]
-    for p in patterns:
-        m = re.search(p, url)
-        if m:
-            return m.group(1)
-    return None
+    m = re.search(r'(?:youtu\.be\/|v=|\/shorts\/|\/embed\/)([0-9A-Za-z_-]{11})', url)
+    return m.group(1) if m else None
 
 def format_size(bytes_val):
     if not bytes_val or bytes_val <= 0:
