@@ -22,47 +22,53 @@ def clean_filename(name):
     return re.sub(r'[\\/*?:"<>|]', "", name).strip()[:60]
 
 def get_youtube_direct_data(vid):
-    api_url = "https://youtube.com"
+    api_url = "https://youtube.com" + "/youtubei/v1/player"
     clients = [
         {
-            "clientName": "ANDROID_VR",
-            "clientVersion": "1.60.19",
-            "deviceMake": "Oculus",
-            "deviceModel": "Quest 3",
-            "osName": "Android",
-            "osVersion": "12L",
-            "androidSdkVersion": 32
+            "client": {
+                "clientName": "ANDROID_VR",
+                "clientVersion": "1.60.19",
+                "deviceMake": "Oculus",
+                "deviceModel": "Quest 3",
+                "osName": "Android",
+                "osVersion": "12L",
+                "androidSdkVersion": 32
+            },
+            "ua": "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L) gzip"
         },
         {
-            "clientName": "IOS",
-            "clientVersion": "19.45.4",
-            "deviceMake": "Apple",
-            "deviceModel": "iPhone16,2",
-            "osName": "iPhone",
-            "osVersion": "18.1.0.22B83"
+            "client": {
+                "clientName": "IOS",
+                "clientVersion": "19.45.4",
+                "deviceMake": "Apple",
+                "deviceModel": "iPhone16,2",
+                "osName": "iPhone",
+                "osVersion": "18.1.0.22B83"
+            },
+            "ua": "com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X)"
         }
     ]
 
-    for c in clients:
+    for item in clients:
         try:
             payload = {
-                "context": {"client": c},
+                "context": {"client": item["client"]},
                 "videoId": vid,
-                "playbackContext": {"contentPlaybackContext": {"html5Preference": "HTML5_PREF_WANTS"}},
                 "contentCheckOk": True,
                 "racyCheckOk": True
             }
             headers = {
                 "Content-Type": "application/json",
-                "User-Agent": f"com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L) gzip"
+                "User-Agent": item["ua"]
             }
             res = requests.post(api_url, json=payload, headers=headers, timeout=12)
             data = res.json()
             streaming = data.get("streamingData", {})
-            formats = streaming.get("formats", []) + streaming.get("adaptiveFormats", [])
-            if any(f.get("url") for f in formats):
+            std_f = streaming.get("formats", [])
+            adp_f = streaming.get("adaptiveFormats", [])
+            if any(f.get("url") for f in std_f + adp_f):
                 title = data.get("videoDetails", {}).get("title", "YouTube_Video")
-                return title, streaming.get("formats", []), streaming.get("adaptiveFormats", [])
+                return title, std_f, adp_f
         except Exception:
             continue
     return None, [], []
@@ -113,14 +119,14 @@ async def handle_callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         session["cancelled"] = False
 
         cancel_kb = InlineKeyboardMarkup([[InlineKeyboardButton("❌ لغو", callback_data="cancel_op")]])
-        await query.edit_message_text("⏳ در حال ارتباط مستقیم با سرور گوگل...", reply_markup=cancel_kb)
+        await query.edit_message_text("🚀 در حال اتصال مستقیم به یوتیوب (نسخه جدید)...", reply_markup=cancel_kb)
 
         title, std_formats, adp_formats = get_youtube_direct_data(session["vid"])
         if session.get("cancelled"):
             return
 
         if not title:
-            await query.edit_message_text("❌ دریافت اطلاعات از سرور گوگل ناموفق بود؛ لینک دیگری را تست کنید.")
+            await query.edit_message_text("❌ یوتیوب لینک مستقیم این ویدیو را مسدود کرده است؛ ویدیوی دیگری را تست کنید.")
             return
 
         session["title"] = title
@@ -138,7 +144,7 @@ async def handle_callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     seen.add(abr)
                     sz = format_size(f.get("contentLength"))
                     fid = f"a{idx}"
-                    session["formats"][fid] = {"label": f"{abr}kbps M4A/MP3", "url": f["url"], "ext": "m4a"}
+                    session["formats"][fid] = {"label": f"{abr}kbps M4A", "url": f["url"], "ext": "m4a"}
                     buttons.append([InlineKeyboardButton(f"🎵 {abr}kbps ({sz})", callback_data=f"dl_{fid}")])
         else:
             for idx, f in enumerate(std_formats):
