@@ -14,7 +14,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: pip install python-telegram-bot yt-dlp
+      - run: pip install python-telegram-bot requests
       - env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+        run: timeout 19800 python bot.py || true
+
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
         run: timeout 19800 python bot.py || true
