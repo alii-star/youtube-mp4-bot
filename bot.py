@@ -71,7 +71,18 @@ async def start_web_server():
     await site.start()
 
 async def fetch_video_title(url):
-    oembed_url = f"https://youtube.com{urllib.parse.quote(url)}&format=json"
+    oembed_url = "https://" + "noembed" + ".com/embed?url=" + urllib.parse.quote(url)
+    try:
+        timeout = aiohttp.ClientTimeout(total=5)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.get(oembed_url) as resp:
+                if resp.status == 200:
+                    data = await resp.json(content_type=None)
+                    return data.get("title") or "YouTube_Video"
+    except Exception:
+        pass
+    return "YouTube_Video"
+
     try:
         async with aiohttp.ClientSession() as session:
             async with session.get(oembed_url, timeout=10) as resp:
