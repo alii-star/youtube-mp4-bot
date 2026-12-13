@@ -223,14 +223,13 @@ async def handle_callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 "quiet": True
             }
         else:
-            h = fmt["height"]
             ydl_dl_opts = {
-                "format": f"bestvideo[height<={h}]+bestaudio/best[height<={h}]/best",
-                "merge_output_format": "mp4",
+                "format": "best",
                 "outtmpl": out_template,
                 "cookiefile": "cookies.txt" if os.path.exists("cookies.txt") else None,
                 "quiet": True
             }
+
 
         try:
             loop = asyncio.get_running_loop()
