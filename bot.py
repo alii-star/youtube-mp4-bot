@@ -205,3 +205,4 @@ if __name__ == '__main__':
     app.add_handler(MessageHandler(filters.ALL & ~filters.COMMAND, receive_link))
     app.add_handler(CallbackQueryHandler(handle_callbacks))
     app.run_polling(drop_pending_updates=True)
+
