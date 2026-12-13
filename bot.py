@@ -1,3 +1,4 @@
+import os
 import re
 import urllib.parse
 import yt_dlp
