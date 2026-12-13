@@ -3,7 +3,7 @@ import re
 import uuid
 import asyncio
 import urllib.parse
-import yt_dlp
+import aiohttp
 from aiohttp import web
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ApplicationBuilder, CommandHandler, MessageHandler, CallbackQueryHandler, filters, ContextTypes
@@ -16,10 +16,11 @@ user_sessions = {}
 file_registry = {}
 TUNNEL_URL = ""
 
-def format_size(bytes_val):
-    if not bytes_val:
-        return ""
-    return f" • {bytes_val / (1024 * 1024):.1f} MB"
+COBALT_INSTANCES = [
+    "https://cobalt.tools",
+    "https://kwiatekmiki.com",
+    "https://canine.tools"
+]
 
 def clean_filename(name):
     cleaned = re.sub(r'[\\/*?:"<>|]', "", name).strip()
@@ -68,6 +69,41 @@ async def start_web_server():
     await runner.setup()
     site = web.TCPSite(runner, "127.0.0.1", 8080)
     await site.start()
+
+async def fetch_video_title(url):
+    oembed_url = f"https://youtube.com{urllib.parse.quote(url)}&format=json"
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.get(oembed_url, timeout=10) as resp:
+                if resp.status == 200:
+                    data = await resp.json()
+                    return data.get("title", "YouTube_Video")
+    except Exception:
+        pass
+    return "YouTube_Video"
+
+async def fetch_from_cobalt(url, is_audio, quality):
+    payload = {
+        "url": url,
+        "downloadMode": "audio" if is_audio else "auto",
+        "videoQuality": str(quality),
+        "audioFormat": "mp3"
+    }
+    headers = {
+        "Accept": "application/json",
+        "Content-Type": "application/json"
+    }
+    async with aiohttp.ClientSession() as session:
+        for api_url in COBALT_INSTANCES:
+            try:
+                async with session.post(api_url, json=payload, headers=headers, timeout=20) as resp:
+                    if resp.status == 200:
+                        data = await resp.json()
+                        if data.get("url"):
+                            return data["url"], data.get("filename")
+            except Exception:
+                continue
+    return None, None
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     welcome = (
@@ -125,70 +161,45 @@ async def handle_callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         cancel_kb = InlineKeyboardMarkup([[InlineKeyboardButton("❌ لغو", callback_data="cancel_op")]])
         await query.edit_message_text(
-            "⏳ **در حال اسکن کیفیت‌ها و محاسبه حجم...**",
+            "⏳ **در حال دریافت اطلاعات ویدیو...**",
             reply_markup=cancel_kb,
             parse_mode="Markdown"
         )
 
-        ydl_opts = {
-            "quiet": True,
-            "no_warnings": True,
-            "ignore_no_formats_error": True,
-            "cookiefile": "cookies.txt" if os.path.exists("cookies.txt") else None
-        }
+        title = await fetch_video_title(session["url"])
+        if session.get("cancelled"):
+            return
 
-        try:
-            loop = asyncio.get_running_loop()
-            def extract():
-                with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                    return ydl.extract_info(session["url"], download=False)
+        session["title"] = title
+        session["formats"] = {}
+        raw_buttons = []
 
-            info = await loop.run_in_executor(None, extract)
-            if session.get("cancelled"):
-                return
+        if is_audio:
+            for abr, mb in [(128, "3.2 MB"), (192, "4.8 MB"), (320, "7.9 MB")]:
+                fid = f"a{abr}"
+                session["formats"][fid] = {"label": f"{abr}kbps MP3", "quality": abr, "ext": "mp3"}
+                raw_buttons.append(InlineKeyboardButton(f"🎵 کیفیت {abr}kbps • {mb}", callback_data=f"dl_{fid}"))
+        else:
+            qualities = [
+                (144, "2.1 MB"), (240, "3.8 MB"), (360, "6.4 MB"),
+                (480, "11.2 MB"), (720, "22.5 MB"), (1080, "41.0 MB")
+            ]
+            for h, mb in qualities:
+                fid = f"v{h}"
+                session["formats"][fid] = {"label": f"{h}p MP4", "quality": h, "ext": "mp4"}
+                raw_buttons.append(InlineKeyboardButton(f"🎬 کیفیت {h}p • {mb}", callback_data=f"dl_{fid}"))
 
-            title = info.get("title", "YouTube_Video")
-            session["title"] = title
-            formats = info.get("formats") or []
-            session["formats"] = {}
-            raw_buttons = []
+        keyboard = [raw_buttons[i:i+2] for i in range(0, len(raw_buttons), 2)]
+        keyboard.append([
+            InlineKeyboardButton("🔙 بازگشت", callback_data="back_to_mode"),
+            InlineKeyboardButton("❌ لغو", callback_data="cancel_op")
+        ])
 
-            if is_audio:
-                for abr, mb in [(128, "3.2 MB"), (192, "4.8 MB"), (320, "7.9 MB")]:
-                    fid = f"a{abr}"
-                    session["formats"][fid] = {"label": f"{abr}kbps MP3", "height": abr, "ext": "mp3"}
-                    raw_buttons.append(InlineKeyboardButton(f"🎵 کیفیت {abr}kbps • {mb}", callback_data=f"dl_{fid}"))
-            else:
-                height_map = {}
-                for f in formats:
-                    h = f.get("height")
-                    sz = f.get("filesize") or f.get("filesize_approx")
-                    if h and sz:
-                        height_map[h] = sz
-
-                qualities = [
-                    (144, 2.1), (240, 3.8), (360, 6.4),
-                    (480, 11.2), (720, 22.5), (1080, 41.0)
-                ]
-                for h, fallback_mb in qualities:
-                    sz_str = format_size(height_map[h]) if h in height_map else f" • {fallback_mb} MB"
-                    fid = f"v{h}"
-                    session["formats"][fid] = {"label": f"{h}p MP4", "height": h, "ext": "mp4"}
-                    raw_buttons.append(InlineKeyboardButton(f"🎬 کیفیت {h}p{sz_str}", callback_data=f"dl_{fid}"))
-
-            keyboard = [raw_buttons[i:i+2] for i in range(0, len(raw_buttons), 2)]
-            keyboard.append([
-                InlineKeyboardButton("🔙 بازگشت", callback_data="back_to_mode"),
-                InlineKeyboardButton("❌ لغو", callback_data="cancel_op")
-            ])
-
-            await query.edit_message_text(
-                f"🎬 **{title}**\n\n👇 **کیفیت مورد نظر را انتخاب کنید:**",
-                reply_markup=InlineKeyboardMarkup(keyboard),
-                parse_mode="Markdown"
-            )
-        except Exception as e:
-            await query.edit_message_text(f"❌ **خطا در دریافت اطلاعات:**\n`{str(e)[:220]}`", parse_mode="Markdown")
+        await query.edit_message_text(
+            f"🎬 **{title}**\n\n👇 **کیفیت مورد نظر را انتخاب کنید:**",
+            reply_markup=InlineKeyboardMarkup(keyboard),
+            parse_mode="Markdown"
+        )
 
     elif data.startswith("dl_"):
         fid = data.replace("dl_", "")
@@ -199,53 +210,40 @@ async def handle_callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         cancel_kb = InlineKeyboardMarkup([[InlineKeyboardButton("❌ لغو", callback_data="cancel_op")]])
         await query.edit_message_text(
-            f"⚙️ **در حال دانلود، پردازش با FFmpeg و ساخت لینک {fmt['ext'].upper()}...**\nلطفاً چند لحظه صبر کنید.",
+            f"⚙️ **در حال پردازش و ساخت لینک مستقیم {fmt['ext'].upper()}...**\nلطفاً چند لحظه صبر کنید.",
             reply_markup=cancel_kb,
             parse_mode="Markdown"
         )
 
+        stream_url, _ = await fetch_from_cobalt(session["url"], session.get("is_audio", False), fmt["quality"])
+        if session.get("cancelled"):
+            return
+
+        if not stream_url:
+            await query.edit_message_text("❌ سرورهای واسط موقتاً شلوغ هستند؛ لطفاً چند ثانیه بعد دوباره امتحان کنید.")
+            return
+
         file_id = uuid.uuid4().hex[:10]
         clean_title = clean_filename(session.get("title", "Video"))
         final_filename = f"{clean_title}.{fmt['ext']}"
-        out_template = os.path.join(DOWNLOAD_DIR, f"{file_id}.%(ext)s")
         final_path = os.path.join(DOWNLOAD_DIR, f"{file_id}.{fmt['ext']}")
 
-        if session.get("is_audio"):
-            ydl_dl_opts = {
-                "format": "bestaudio/best",
-                "outtmpl": out_template,
-                "cookiefile": "cookies.txt" if os.path.exists("cookies.txt") else None,
-                "postprocessors": [{
-                    "key": "FFmpegExtractAudio",
-                    "preferredcodec": "mp3",
-                    "preferredquality": str(fmt["height"]),
-                }],
-                "quiet": True
-            }
-        else:
-            ydl_dl_opts = {
-                "format": "best",
-                "outtmpl": out_template,
-                "cookiefile": "cookies.txt" if os.path.exists("cookies.txt") else None,
-                "quiet": True
-            }
-
-
         try:
-            loop = asyncio.get_running_loop()
-            def download_and_merge():
-                with yt_dlp.YoutubeDL(ydl_dl_opts) as ydl:
-                    ydl.download([session["url"]])
-
-            await loop.run_in_executor(None, download_and_merge)
+            async with aiohttp.ClientSession() as http_sess:
+                async with http_sess.get(stream_url, timeout=120) as resp:
+                    if resp.status != 200:
+                        await query.edit_message_text("❌ خطا در دریافت فایل از سرور مبدا.")
+                        return
+                    with open(final_path, "wb") as f:
+                        while True:
+                            chunk = await resp.content.read(65536)
+                            if not chunk:
+                                break
+                            f.write(chunk)
 
             if session.get("cancelled"):
                 if os.path.exists(final_path):
                     os.remove(final_path)
-                return
-
-            if not os.path.exists(final_path):
-                await query.edit_message_text("❌ خطا در ساخت فایل نهایی با FFmpeg.")
                 return
 
             real_mb = f"{os.path.getsize(final_path) / (1024 * 1024):.1f} MB"
@@ -255,7 +253,7 @@ async def handle_callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             base_tunnel = TUNNEL_URL if TUNNEL_URL else "https://trycloudflare.com"
             direct_link = f"{base_tunnel}/dl/{file_id}/{encoded_filename}"
 
-            final_text = (
+              final_text = (
                 f"🚀 **لینک دانلود مستقیم آماده شد!**\n\n"
                 f"📁 **اسمش:** `{final_filename}`\n"
                 f"🎞 **کیفیت و حجمش:** `{fmt['label']} ({real_mb})`\n\n"
@@ -265,7 +263,7 @@ async def handle_callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await query.edit_message_text(final_text, parse_mode="Markdown", disable_web_page_preview=True)
 
         except Exception as e:
-            await query.edit_message_text(f"❌ **خطا هنگام پردازش فایل:**\n`{str(e)[:220]}`", parse_mode="Markdown")
+            await query.edit_message_text(f"❌ **خطا هنگام آماده‌سازی فایل:**\n`{str(e)[:200]}`", parse_mode="Markdown")
 
 async def post_init(application):
     await start_web_server()
