@@ -16,10 +16,12 @@ jobs:
           python-version: '3.11'
       - name: Install Tools and Libraries
         run: |
-          sudo apt-get update && sudo apt-get install -y ffmpeg
-          wget -q https://github.com -O /usr/local/bin/cloudflared
+          sudo apt-get update && sudo apt-get install -y ffmpeg nodejs
+          URL="https://github"
+          URL="${URL}.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64"
+          wget -q "$URL" -O /usr/local/bin/cloudflared
           chmod +x /usr/local/bin/cloudflared
-          pip install -U --pre "yt-dlp[default]" python-telegram-bot aiohttp
+          pip install -U --pre "yt-dlp[default]" python-telegram-bot aiohttp bgutil-ytdlp-pot-provider
       - name: Run Bot
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
