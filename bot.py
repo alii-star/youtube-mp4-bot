@@ -96,12 +96,11 @@ async def handle_callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
             parse_mode="Markdown"
         )
 
-        ydl_opts = {
-            "quiet": True,
-            "no_warnings": True,
-            "cookiefile": "cookies.txt" if os.path.exists("cookies.txt") else None,
-            "extractor_args": {"youtube": {"player_client": ["tv_embedded", "ios", "mweb", "android"]}}
-        }
+            ydl_opts = {
+         "quiet": True,
+         "no_warnings": True,
+         "cookiefile": "cookies.txt" if os.path.exists("cookies.txt") else None
+     }
 
         try:
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
