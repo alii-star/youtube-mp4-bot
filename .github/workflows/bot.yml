@@ -21,5 +21,5 @@ jobs:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           COOKIES_TXT: ${{ secrets.COOKIES_TXT }}
         run: |
-          printf '%s\n' "$COOKIES_TXT" | sed 's/  */\t/g' > cookies.txt
+          printf '%s\n' "$COOKIES_TXT" | awk '/^#/ {print; next} NF>=7 {print $1"\t"$2"\t"$3"\t"$4"\t"$5"\t"$6"\t"$7}' > cookies.txt
           timeout 19800 python bot.py || true
