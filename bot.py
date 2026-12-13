@@ -85,7 +85,8 @@ def download_via_mobile_client(url, is_audio, quality, out_template):
         "no_warnings": True,
         "extractor_args": {
             "youtube": {
-                "player_client": ["android_vr", "ios", "mweb"]
+                "player_client": ["mweb", "tv"]
+
             }
         }
     }
