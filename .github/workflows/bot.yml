@@ -20,6 +20,6 @@ jobs:
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           COOKIES_TXT: ${{ secrets.COOKIES_TXT }}
-     run: |
-       echo "$COOKIES_TXT" | tr -d '\n\r ' | base64 -d > cookies.txt
-       timeout 19800 python bot.py || true
+        run: |
+          echo "$COOKIES_TXT" | tr -d '\n\r ' | base64 -d > cookies.txt
+          timeout 19800 python bot.py || true
