@@ -202,7 +202,7 @@ async def handle_callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
 if __name__ == '__main__':
     app = ApplicationBuilder().token(BOT_TOKEN).build()
     app.add_handler(CommandHandler("start", start))
-    app.add_handler(MessageHandler(filters.ALL & ~filters.COMMAND, receive_link))
+  app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, receive_link))
     app.add_handler(CallbackQueryHandler(handle_callbacks))
     app.run_polling(drop_pending_updates=True)
 
