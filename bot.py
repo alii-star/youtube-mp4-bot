@@ -260,10 +260,11 @@ async def handle_callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
             await loop.run_in_executor(None, download_and_merge)
 
-                  if session.get("cancelled"):
+            if session.get("cancelled"):
                 if os.path.exists(final_path):
                     os.remove(final_path)
                 return
+
 
             if not os.path.exists(final_path):
                 await query.edit_message_text("❌ خطا در پردازش فایل نهایی با FFmpeg.")
