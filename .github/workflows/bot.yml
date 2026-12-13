@@ -23,4 +23,7 @@ jobs:
       - name: Run Bot
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
-        run: timeout 19800 python bot.py || true
+          COOKIES_TXT: ${{ secrets.COOKIES_TXT }}
+        run: |
+          echo "$COOKIES_TXT" > cookies.txt
+          timeout 19800 python bot.py || true
