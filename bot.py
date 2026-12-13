@@ -5,6 +5,7 @@ import asyncio
 import urllib.parse
 import aiohttp
 from aiohttp import web
+import yt_dlp
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ApplicationBuilder, CommandHandler, MessageHandler, CallbackQueryHandler, filters, ContextTypes
 
@@ -15,12 +16,6 @@ os.makedirs(DOWNLOAD_DIR, exist_ok=True)
 user_sessions = {}
 file_registry = {}
 TUNNEL_URL = ""
-
-COBALT_INSTANCES = [
-    "https://cobalt.tools",
-    "https://kwiatekmiki.com",
-    "https://canine.tools"
-]
 
 def clean_filename(name):
     cleaned = re.sub(r'[\\/*?:"<>|]', "", name).strip()
@@ -83,38 +78,30 @@ async def fetch_video_title(url):
         pass
     return "YouTube_Video"
 
-    try:
-        async with aiohttp.ClientSession() as session:
-            async with session.get(oembed_url, timeout=10) as resp:
-                if resp.status == 200:
-                    data = await resp.json()
-                    return data.get("title", "YouTube_Video")
-    except Exception:
-        pass
-    return "YouTube_Video"
+def download_via_mobile_client(url, is_audio, quality, out_template):
+    ydl_opts = {
+        "outtmpl": out_template,
+        "quiet": True,
+        "no_warnings": True,
+        "extractor_args": {
+            "youtube": {
+                "player_client": ["android_vr", "ios", "mweb"]
+            }
+        }
+    }
+    if is_audio:
+        ydl_opts["format"] = "bestaudio/best"
+        ydl_opts["postprocessors"] = [{
+            "key": "FFmpegExtractAudio",
+            "preferredcodec": "mp3",
+            "preferredquality": str(quality),
+        }]
+    else:
+        ydl_opts["format"] = f"bestvideo[height<={quality}]+bestaudio/best[height<={quality}]/best"
+        ydl_opts["merge_output_format"] = "mp4"
 
-async def fetch_from_cobalt(url, is_audio, quality):
-    payload = {
-        "url": url,
-        "downloadMode": "audio" if is_audio else "auto",
-        "videoQuality": str(quality),
-        "audioFormat": "mp3"
-    }
-    headers = {
-        "Accept": "application/json",
-        "Content-Type": "application/json"
-    }
-    async with aiohttp.ClientSession() as session:
-        for api_url in COBALT_INSTANCES:
-            try:
-                async with session.post(api_url, json=payload, headers=headers, timeout=20) as resp:
-                    if resp.status == 200:
-                        data = await resp.json()
-                        if data.get("url"):
-                            return data["url"], data.get("filename")
-            except Exception:
-                continue
-    return None, None
+    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+        ydl.download([url])
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     welcome = (
@@ -221,47 +208,42 @@ async def handle_callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         cancel_kb = InlineKeyboardMarkup([[InlineKeyboardButton("❌ لغو", callback_data="cancel_op")]])
         await query.edit_message_text(
-            f"⚙️ **در حال پردازش و ساخت لینک مستقیم {fmt['ext'].upper()}...**\nلطفاً چند لحظه صبر کنید.",
+            f"⚙️ **در حال دانلود و ساخت لینک مستقیم {fmt['ext'].upper()}...**\nلطفاً چند لحظه صبر کنید.",
             reply_markup=cancel_kb,
             parse_mode="Markdown"
         )
 
-        stream_url, _ = await fetch_from_cobalt(session["url"], session.get("is_audio", False), fmt["quality"])
-        if session.get("cancelled"):
-            return
-
-        if not stream_url:
-            await query.edit_message_text("❌ سرورهای واسط موقتاً شلوغ هستند؛ لطفاً چند ثانیه بعد دوباره امتحان کنید.")
-            return
-
         file_id = uuid.uuid4().hex[:10]
         clean_title = clean_filename(session.get("title", "Video"))
         final_filename = f"{clean_title}.{fmt['ext']}"
+        out_template = os.path.join(DOWNLOAD_DIR, f"{file_id}.%(ext)s")
         final_path = os.path.join(DOWNLOAD_DIR, f"{file_id}.{fmt['ext']}")
 
         try:
-            async with aiohttp.ClientSession() as http_sess:
-                async with http_sess.get(stream_url, timeout=120) as resp:
-                    if resp.status != 200:
-                        await query.edit_message_text("❌ خطا در دریافت فایل از سرور مبدا.")
-                        return
-                    with open(final_path, "wb") as f:
-                        while True:
-                            chunk = await resp.content.read(65536)
-                            if not chunk:
-                                break
-                            f.write(chunk)
+            loop = asyncio.get_running_loop()
+            await loop.run_in_executor(
+                None,
+                download_via_mobile_client,
+                session["url"],
+                session.get("is_audio", False),
+                fmt["quality"],
+                out_template
+            )
 
             if session.get("cancelled"):
                 if os.path.exists(final_path):
                     os.remove(final_path)
                 return
 
+            if not os.path.exists(final_path):
+                await query.edit_message_text("❌ خطا در آماده‌سازی فایل نهایی.")
+                return
+
             real_mb = f"{os.path.getsize(final_path) / (1024 * 1024):.1f} MB"
             file_registry[file_id] = {"path": final_path, "filename": final_filename}
 
             encoded_filename = urllib.parse.quote(final_filename)
-            base_tunnel = TUNNEL_URL if TUNNEL_URL else "https://trycloudflare.com"
+            base_tunnel = TUNNEL_URL if TUNNEL_URL else "https://" + "trycloudflare" + ".com"
             direct_link = f"{base_tunnel}/dl/{file_id}/{encoded_filename}"
 
             final_text = (
