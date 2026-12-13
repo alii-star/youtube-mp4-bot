@@ -175,14 +175,14 @@ async def handle_callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
     elif data.startswith("dl_"):
         fid = data.replace("dl_", "")
         fmt = session.get("formats", {}).get(fid)
-        if not fmt or not fmt.get("url"):
+        if not fmt:
             await query.edit_message_text("⚠️ اطلاعات منقضی شده، دوباره لینک بفرستید.")
             return
 
         title = session.get("title", "Video")
         final_filename = f"{clean_filename(title)}.{fmt['ext']}"
         encoded_filename = urllib.parse.quote(final_filename)
-        raw_url = fmt["url"]
+        raw_url = fmt.get("url") or session.get("url")
         sep = "&" if "?" in raw_url else "?"
         adm_ready_url = f"{raw_url}{sep}title={encoded_filename}"
 
