@@ -91,6 +91,8 @@ async def handle_callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         ydl_opts = {
             "quiet": True,
             "no_warnings": True,
+            "format": "best",
+            "ignore_no_formats_error": True,
             "cookiefile": "cookies.txt" if os.path.exists("cookies.txt") else None
         }
 
