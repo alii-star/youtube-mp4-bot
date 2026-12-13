@@ -176,7 +176,10 @@ async def handle_callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     raw_buttons.append(InlineKeyboardButton(f"🎧 {label}", callback_data=f"dl_{fid}"))
             else:
                 heights = sorted(list({f.get("height") for f in formats if f.get("height") and f.get("vcodec") != "none"}))
-                valid_heights = [h for h in heights if h in]
+                valid_heights = [h for h in heights if h in (144, 240, 360, 480, 720, 1080)]
+                if not valid_heights:
+                    valid_heights = [360, 720]
+
                 if not valid_heights:
                     valid_heights = [360, 720]
 
